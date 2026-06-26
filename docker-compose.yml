@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:13-alpine
+    container_name: voice-interview-db
+    restart: always
+    environment:
+      POSTGRES_DB: generated_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432" # Expose for local development/tools
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d generated_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: voice-interview-backend
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      JWT_SECRET: supersecretjwtkeythatshouldbeverylongandrandomandsecure # IMPORTANT: Use a strong, random secret in production
+      JWT_EXPIRES_IN: 1h
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/generated_db # Connect to the 'db' service
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app # Mount for live reloading during development (optional, remove for production)
+      - /app/node_modules # Exclude node_modules from host mount
+    command: sh -c "npm install && node migrate.js && npm start" # Install, run migrations, then start
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: voice-interview-frontend
+    restart: always
+    ports:
+      - "5173:80" # Map host port 5173 to container's Nginx port 80
+    environment:
+      VITE_API_BASE_URL: http://localhost:3000 # Point to the backend service exposed on host
+    depends_on:
+      - backend # Ensure backend is up before frontend starts
+    # For development with Vite's dev server, you might use:
+    # command: npm run dev -- --host 0.0.0.0 --port 5173
+    # volumes:
+    #   - ./frontend:/app
+    #   - /app/node_modules
+
+volumes:
+  db-data:
